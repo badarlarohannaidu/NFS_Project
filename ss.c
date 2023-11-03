@@ -6,6 +6,10 @@
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <pthread.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <time.h>
 
 #define MAX_PATH_LEN 32
 #define MAX_PATHS 128
@@ -33,18 +37,59 @@ enum CMD_by_CL
     LS
 };
 
-void read(int client_sockid,file f)
+void iread(int client_sockid,file f)
 {
     char path[1024]; // Use this
     snprintf(path, sizeof(path), "%s/%s", home_dir, f.path);
     // Read file and send to client_sockid
+     int fd;
+  char buff[1000000];
+  fd = open(path, O_RDONLY, 0777); /*Here I am opening the file according to their modes and permissions*/
+  int k = lseek(fd, 0, SEEK_END);
+  int m, n;
+  /*I set the file pointer to the end of the file+1*/
+  while (k >= 0)
+  { 
+    if (k < 1000000)
+    {
+      m = k ;
+      k = 0;
+    }
+    else
+    {
+      k-= 1000000;
+      m = 1000000;
+    }
+    lseek(fd, k, SEEK_SET);
+    n = read(fd, buff, m);
+    if (n <= 0)
+    {
+      break;
+    }
+    else {
+        if (send(client_sockid, buff, m, 0) == -1) {
+            perror("Perry the Platypus");
+        }
+    }
+  }
+  close(fd);
 }
 
-void write(int client_sockid,file f,char buff)
+void iwrite(int client_sockid,file f,char* buff)
 {
     char path[1024]; // Use this
     snprintf(path, sizeof(path), "%s/%s", home_dir, f.path);
     // Write buff to file
+     int fd;
+  char buff[1000000];
+  fd = open(path, O_WRONLY, 0777); /*Here I am opening the file according to their modes and permissions*/
+  int k = lseek(fd, 0, SEEK_END);
+  if(write(fd, buff, sizeof(buff))>=0){
+    char buff2[20];
+    strcpy(buff2,"Success");
+    send(client_sockid, buff, sizeof(buff), 0);
+  }
+  close(fd);
 }
 
 void size_and_permissions(int client_sockid,file f)
@@ -52,6 +97,27 @@ void size_and_permissions(int client_sockid,file f)
     char path[1024]; // Use this
     snprintf(path, sizeof(path), "%s/%s", home_dir, f.path);
     // send req details to client
+    struct stat fileStat;
+
+    if (stat(path, &fileStat) == 0) {
+        printf("File: %s\n", path);
+        printf("Size: %ld bytes\n", fileStat.st_size);
+        printf("Permissions: %o\n", fileStat.st_mode & 0777);
+        
+        // Convert and print timestamps
+        printf("Last Access Time: %s", ctime(&fileStat.st_atime));
+        printf("Last Modification Time: %s", ctime(&fileStat.st_mtime));
+        printf("Last Status Change Time: %s", ctime(&fileStat.st_ctime));
+        char message[1024];
+snprintf(message, sizeof(message), "File: %s\nSize: %ld bytes\nPermissions: %o\nLast Access Time: %sLast Modification Time: %sLast Status Change Time: %s",
+path, fileStat.st_size, fileStat.st_mode & 0777, ctime(&fileStat.st_atime), ctime(&fileStat.st_mtime), ctime(&fileStat.st_ctime));
+
+        // Send the message to the client
+        send(client_sockid, message, strlen(message), 0);
+    } else {
+        perror("stat");
+    }
+
 }
 
 int create_file(file f)
@@ -60,6 +126,13 @@ int create_file(file f)
     snprintf(path, sizeof(path), "%s/%s", home_dir, f.path);
     // create file
     // return 0 -> succesful or error code (as of now ret 1)
+    if(f.fileordir==DIR){
+        mkdir(path,0777);
+    }
+    else if(f.fileordir==iFILE){
+        int file_descriptor = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        close(file_descriptor);
+    }
 }
 
 int delete_file(file f)
@@ -68,6 +141,15 @@ int delete_file(file f)
     snprintf(path, sizeof(path), "%s/%s", home_dir, f.path);
     // delete file
     // return 0 -> succesful or error code (as of now ret 1)
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/%s", home_dir, f.path);
+
+    if (remove(path) == 0) {
+        return 0; // File deleted successfully
+    } else {
+        perror("Error deleting file");
+        return 1; // You can use a more specific error code if needed
+    }
 }
 
 int server_id;
