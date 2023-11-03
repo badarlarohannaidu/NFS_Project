@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
-
+#include<dirent.h>
 #define MAX_PATH_LEN 32
 #define MAX_PATHS 128
 
@@ -72,6 +72,10 @@ void iread(int client_sockid,file f)
         }
     }
   }
+  strcpy(buff,"STOP");
+  if (send(client_sockid, buff, m, 0) == -1) {
+            perror("Perry the Platypus");
+        }
   close(fd);
 }
 
@@ -128,11 +132,14 @@ int create_file(file f)
     // return 0 -> succesful or error code (as of now ret 1)
     if(f.fileordir==DIR){
         mkdir(path,0777);
+        return 1;
     }
     else if(f.fileordir==iFILE){
         int file_descriptor = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         close(file_descriptor);
+        return 2;
     }
+    return 0;
 }
 
 int delete_file(file f)
@@ -150,6 +157,36 @@ int delete_file(file f)
         perror("Error deleting file");
         return 1; // You can use a more specific error code if needed
     }
+}
+void ilist (int client_sockid,file f){
+   DIR* dr;
+   char path[1024]; // Use this
+      struct dirent *en;
+    snprintf(path, sizeof(path), "%s/%s", home_dir, f.path);
+    dr=opendir(path);
+    dr=opendir(path);
+     if (dr) {
+        while ((en = readdir(dr)) != NULL) {
+            // Get the file's status to check if it's a directory
+            struct stat st;
+            char full_path[1024];
+            sprintf(full_path, "%s/%s", path, en->d_name);
+            if (stat(full_path, &st) == 0) {
+                if (S_ISDIR(st.st_mode)) {
+                    // Format the directory names in blue
+                    char message[1000000];
+                    snprintf(message, sizeof(message), "\x1b[34m%s\x1b[0m\n", en->d_name);
+                    send(client_sockid, message, strlen(message), 0);
+                } else {
+                    // Format the non-directory names in green
+                    char message[1000000];
+                    snprintf(message, sizeof(message), "\x1b[32m%s\x1b[0m\n", en->d_name);
+                    send(client_sockid, message, strlen(message), 0);
+                }
+            } 
+        }
+      closedir(dr); //close all directory
+     }
 }
 
 int server_id;
